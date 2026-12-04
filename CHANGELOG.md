@@ -1,5 +1,9 @@
 # EzBlessings
 
+## Unreleased
+
+- **Talking with your mouth full.** With EzAccent's `/acc mouth bite` or `/acc mouth stuffed` on, your blessing announcements come out muffled too, and swallow with `/acc mouth off`. Nothing changes without EzAccent.
+
 ## v1.13.4
 
 - **Moving the button no longer blesses.** Shift-dragging the button used to cast (and announce) the moment you pressed it. The button now casts when you let go of the click or key, and not at all after a drag.

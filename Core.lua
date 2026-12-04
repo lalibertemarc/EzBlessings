@@ -621,6 +621,11 @@ end
 
 local function Cap(s) return s:sub(1, 1):upper() .. s:sub(2) end
 
+-- EzAccent's /acc mouth, read as each line is made: "bite" or "stuffed" while your mouth is full there, else nil.
+local function Mouth()
+    return EzAccentAPI and EzAccentAPI.GetMouth and EzAccentAPI.GetMouth() or nil
+end
+
 local function ToHer(said, text)
     for _, w in ipairs(ns.TO_HER) do
         local typed = false
@@ -646,10 +651,10 @@ end
 -- plain when the accent would run past the limit. female: the target is a woman ("lass").
 local function FormatMessage(line, name, spellName, source, female)
     local msg = Fill(line, name, spellName, source)
-    local accent = ChosenAccent()
-    if accent then
+    local accent, mouth = ChosenAccent(), Mouth()
+    if accent or mouth then
         local max = MAX_MESSAGE - (#msg - #line)
-        local text = ns.Speak(accent, line, Thick(), max)
+        local text = ns.Speak(accent, line, Thick(), max, mouth)
         if female then text = ToHer(text, line) end
         if #text <= max then msg = Fill(text, name, spellName, source) end
     end

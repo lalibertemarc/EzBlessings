@@ -142,6 +142,181 @@ local function BuildLinesPage(parent)
     return category
 end
 
+-- "Priorities" subpage: pick a class (or its tank / healer order) on the left, order its blessings on the right.
+-- Orders live in EzBlessingsDB.priority, through Priority.lua.
+local ENTRY_WIDTH, ORDER_WIDTH = 170, 360
+
+local function BuildPriorityPage(parent)
+    local panel = CreateFrame("Frame")
+    local category = Settings.RegisterCanvasLayoutSubcategory(parent, panel, "Priorities")
+    local sel = { class = "WARRIOR" } -- role: nil, "TANK" or "HEALER"
+
+    local function Label(font, text, width, owner)
+        local fs = (owner or panel):CreateFontString(nil, "ARTWORK", font)
+        fs:SetJustifyH("LEFT")
+        if width then fs:SetWidth(width) end
+        fs:SetText(text)
+        return fs
+    end
+
+    local title = Label("GameFontNormalHuge", "Priorities")
+    title:SetPoint("TOPLEFT", 16, -16)
+    local help = Label("GameFontHighlightSmall",
+        "The blessing each class gets, most wanted first: the button suggests the first one nobody has given them "
+        .. "yet. Untick a blessing to never suggest it for that class. Players you mark as tanks (/ezb tank) or healers "
+        .. "(/ezb healer), or who have that role in your group, get their role's order. "
+        .. "Shared by all your characters.", LIST_WIDTH)
+    help:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+
+    -- Left: one button per class, and per role order it has.
+    local entries = {}
+    for _, class in ipairs(ns.PRIORITY_CLASSES) do
+        entries[#entries + 1] = { class = class }
+        for _, role in ipairs(ns.ROLES) do
+            if ns.OrderRole(class, role) then entries[#entries + 1] = { class = class, role = role } end
+        end
+    end
+
+    local Refresh
+    local left = CreateFrame("Frame", nil, panel)
+    left:SetSize(ENTRY_WIDTH, ROW_HEIGHT * #entries)
+    left:SetPoint("TOPLEFT", help, "BOTTOMLEFT", 0, -14)
+    for i, e in ipairs(entries) do
+        local b = CreateFrame("Button", nil, left)
+        b:SetSize(ENTRY_WIDTH, ROW_HEIGHT)
+        b:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+        b.selected = b:CreateTexture(nil, "BACKGROUND")
+        b.selected:SetAllPoints()
+        b.selected:SetColorTexture(1, 0.82, 0, 0.2)
+        b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        b.text = Label("GameFontHighlight", "", ENTRY_WIDTH - 8, b)
+        b.text:SetPoint("LEFT", 6, 0)
+        b:SetScript("OnClick", function()
+            sel.class, sel.role = e.class, e.role
+            Refresh()
+        end)
+        e.button = b
+    end
+
+    -- Right: the order of the picked entry.
+    local heading = Label("GameFontNormalLarge", "")
+    heading:SetPoint("TOPLEFT", left, "TOPRIGHT", 24, 0)
+    local state = Label("GameFontDisableSmall", "", ORDER_WIDTH)
+    state:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -4)
+
+    local function Arrow(owner, dir)
+        local b = CreateFrame("Button", nil, owner)
+        b:SetSize(22, 22)
+        local base = "Interface\\Buttons\\UI-ScrollBar-Scroll" .. (dir < 0 and "Up" or "Down") .. "Button-"
+        b:SetNormalTexture(base .. "Up")
+        b:SetPushedTexture(base .. "Down")
+        b:SetDisabledTexture(base .. "Disabled")
+        b:SetHighlightTexture(base .. "Highlight", "ADD")
+        return b
+    end
+
+    local rows = {}
+    for i = 1, #ns.BLESSING_ORDER do
+        local row = CreateFrame("Frame", nil, panel)
+        row:SetSize(ORDER_WIDTH, ROW_HEIGHT + 4)
+        row:SetPoint("TOPLEFT", state, "BOTTOMLEFT", 0, -8 - (i - 1) * (ROW_HEIGHT + 4))
+        row.use = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        row.use:SetSize(24, 24)
+        row.use:SetPoint("LEFT", 0, 0)
+        row.text = Label("GameFontHighlight", "", ORDER_WIDTH - 90, row)
+        row.text:SetPoint("LEFT", row.use, "RIGHT", 4, 0)
+        row.down = Arrow(row, 1)
+        row.down:SetPoint("RIGHT", 0, 0)
+        row.up = Arrow(row, -1)
+        row.up:SetPoint("RIGHT", row.down, "LEFT", -2, 0)
+        local function Move(dir)
+            ns.MovePriority(EzBlessingsDB.priority, sel.class, sel.role, row.key, dir)
+            Refresh()
+        end
+        row.up:SetScript("OnClick", function() Move(-1) end)
+        row.down:SetScript("OnClick", function() Move(1) end)
+        row.use:SetScript("OnClick", function(self)
+            local _, why = ns.UsePriority(EzBlessingsDB.priority, sel.class, sel.role, row.key, self:GetChecked())
+            Refresh(why and "Can't untick it: " .. why .. ".")
+        end)
+        rows[i] = row
+    end
+
+    local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    reset:SetSize(130, 22)
+    reset:SetText("Default order")
+    reset:SetPoint("TOPLEFT", rows[#rows], "BOTTOMLEFT", 0, -10)
+    reset:SetScript("OnClick", function()
+        ns.ResetPriority(EzBlessingsDB.priority, sel.class, sel.role)
+        Refresh()
+    end)
+
+    -- Every class at once asks for a second click.
+    local resetAll = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    resetAll:SetSize(150, 22)
+    resetAll:SetPoint("LEFT", reset, "RIGHT", 8, 0)
+    local armed
+    local function Disarm()
+        armed = nil
+        resetAll:SetText("Reset every class")
+    end
+    Disarm()
+    resetAll:SetScript("OnClick", function()
+        if armed then
+            wipe(EzBlessingsDB.priority)
+            Disarm()
+            return Refresh()
+        end
+        armed = GetTime()
+        resetAll:SetText("Click again")
+        local mine = armed
+        C_Timer.After(3, function() if armed == mine then Disarm() end end)
+    end)
+
+    Refresh = function(problem)
+        local saved = EzBlessingsDB.priority
+        for _, e in ipairs(entries) do
+            local c = RAID_CLASS_COLORS[e.class] or NORMAL_FONT_COLOR
+            local _, own = ns.Priority(saved, e.class, e.role)
+            e.button.text:SetText(ns.PriorityLabel(e.class, e.role) .. (own and " |cffffd000*|r" or ""))
+            e.button.text:SetTextColor(c.r, c.g, c.b)
+            e.button.selected:SetShown(e.class == sel.class and e.role == sel.role)
+        end
+        local list, own = ns.PriorityRows(saved, sel.class, sel.role)
+        local used = 0
+        for _, r in ipairs(list) do
+            if r.used then used = used + 1 end
+        end
+        heading:SetText(ns.PriorityLabel(sel.class, sel.role))
+        state:SetText(problem and ("|cffff4040" .. problem .. "|r")
+            or (own and "Your order (marked * on the left)." or "Default order."))
+        reset:SetEnabled(own)
+        for i, row in ipairs(rows) do
+            local r = list[i]
+            row.key = r.key
+            local name = ns.BLESSINGS[r.key].name or r.key
+            row.text:SetText(r.used and format("%d. %s", i, name) or name)
+            row.text:SetFontObject(r.used and "GameFontHighlight" or "GameFontDisable")
+            row.use:SetChecked(r.used)
+            row.up:SetEnabled(r.used and i > 1)
+            row.down:SetEnabled(r.used and i < used)
+        end
+        ns.Update()
+    end
+
+    -- Opens on your target's class when it's a player, so "what does this one get" is one click away.
+    panel:SetScript("OnShow", function()
+        local _, class = UnitClass("target")
+        if UnitIsPlayer("target") and ns.PRIORITY[class] then
+            sel.class = class
+            sel.role = ns.OrderRole(class, (ns.UnitRole("target")))
+        end
+        Disarm()
+        Refresh()
+    end)
+    return category
+end
+
 function ns.BuildSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory("EzBlessings")
     ns.settingsCategory = category
@@ -199,6 +374,15 @@ function ns.BuildSettings()
     Settings.CreateCheckbox(category, thick, "A thicker accent. For the undead: no jaw at all.")
     Button("Sample lines", "Preview", function() ns.Preview() end,
         "Prints a few lines in this accent to your chat, to your target if you have one. Only you see them.")
+
+    Header("Blessings")
+    local priorities = BuildPriorityPage(category)
+    Button("Order per class", "Edit",
+        function() Settings.OpenToCategory(priorities:GetID()) end,
+        "Change which blessing each class gets first, or leave some out. Also under EzBlessings in the list on the left.")
+    Check(EzBlessingsDB, "groupRoles", "Follow group roles", true,
+        "A player with a role in your group (tank, healer, damage) gets that role's order, before your /ezb tank and "
+        .. "/ezb healer marks.")
 
     Header("Button")
     Check(EzBlessingsDB, "locked", "Lock position", true, "Shift-drag always moves the button.")

@@ -1,7 +1,8 @@
 # EzBlessings
 
-## Unreleased
+## v1.14.0
 
+- **Your own blessing order per class.** Healing druids want Wisdom before Kings? Open the options (`/ezb`), then **Priorities**, pick a class and move its blessings up or down, or untick one it should never get. Tanks and healers have orders of their own: mark a healer with `/ezb healer <name>` (or target them and type `/ezb healer`) and they get Wisdom first, so a druid can be tank, healer or neither. `/ezb unmark` takes a mark off, `/ezb roles` lists them. In a group, the role a player has there (dungeon finder, or set from the party/raid frames) comes first, so a druid queued as healer gets the healer order without a mark; turn that off with the "Follow group roles" checkbox or `/ezb grouproles`. Your orders are shared by all your characters, and the button's tooltip says "your order" when one is in use; **Default order** brings a class back. Also from chat: `/ezb priority druid wisdom kings salvation light`, `/ezb priority druid healer reset`, `/ezb priority` to list them all.
 - **Talking with your mouth full.** With EzAccent's `/acc mouth bite` or `/acc mouth stuffed` on, your blessing announcements come out muffled too, and swallow with `/acc mouth off`. Nothing changes without EzAccent.
 
 ## v1.13.4

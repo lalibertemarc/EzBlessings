@@ -17,8 +17,8 @@ The paladin is the hand that always gives. Almost always: see `/ezb olympus`.
 ## Features
 
 - **One-click blessing**: an icon next to the target frame shows the blessing to cast. Left-click casts it on your target, right-click casts the Greater version if you know it.
-- **Class priorities**: warriors and rogues get Might first, mages and priests get Wisdom first, druids, paladins, shamans, hunters and warlocks get Kings first, and so on.
-- **Tank mode**: mark tanks with `/ezb tank <name>` and they get Kings/Might priority, never Salvation.
+- **Class priorities**: warriors and rogues get Might first, mages and priests get Wisdom first, druids, paladins, shamans, hunters and warlocks get Kings first, and so on. Change the order for any class (and for its tanks and healers) on the Priorities options page, or leave a blessing out.
+- **Tanks and healers**: mark tanks with `/ezb tank <name>` and they get Kings/Might priority, never Salvation; mark healers (druids, paladins, priests, shamans) with `/ezb healer <name>` and they get Wisdom first. Druids and paladins can have all three orders: tank, healer and the class order for everyone else. In a group, the role a player has there (dungeon finder, or picked from the party/raid frames) comes first: healer gets the healer order, damage the class order, whatever you marked.
 - **Right rank for low levels**: casts the highest rank the target's level allows, so low-level players don't get "target too low" errors. The tooltip shows which rank will be cast.
 - **Aware of other paladins**: blessings another paladin already cast are skipped, so you suggest the next one down. If they've covered everything, the button offers to refresh the top-priority one.
 - **Refresh warnings**: the border turns yellow when your blessing on the target has under 20 minutes left (2 minutes in Classic Era, where blessings last 5).
@@ -54,8 +54,13 @@ Use `/ezb` or `/ezblessings`. `/ezb` alone opens the options page; `/ezb help` l
 | Command | Does |
 |---|---|
 | `/ezb tank [name]` | Mark a player (or your target) as a tank |
-| `/ezb untank [name]` | Unmark a tank |
-| `/ezb tanks` | List marked tanks |
+| `/ezb healer [name]` | Mark a player (or your target) as a healer |
+| `/ezb unmark [name]` | Back to the class order (also `/ezb untank`) |
+| `/ezb roles` | List marked tanks and healers |
+| `/ezb grouproles [on\|off]` | Follow the roles players have in your group (on by default; also an options checkbox) |
+| `/ezb priority` | List every class's blessing order |
+| `/ezb priority <class> [tank\|healer] <blessings...>` | Set a class's order, most wanted first, e.g. `/ezb priority druid wisdom kings salvation light`. Blessings left out are never suggested for that class |
+| `/ezb priority <class> [tank\|healer] reset` / `/ezb priority reset all` | Back to the default order for one class, or for all of them |
 | `/ezb lock` / `/ezb unlock` | Lock or unlock the button (Shift-drag always moves it) |
 | `/ezb reset` | Reset the button position |
 | `/ezb instances` | Toggle hiding the button in dungeons and raids (hidden by default, since the game hides buffs there) |
@@ -83,8 +88,10 @@ Use `/ezb` or `/ezblessings`. `/ezb` alone opens the options page; `/ezb help` l
 | Paladin (tank) | Kings > Wisdom > Light > Might |
 | Warrior, Druid (tank), Classic Era | Kings > Might > Sanctuary > Light |
 | Paladin (tank), Classic Era | Kings > Sanctuary > Wisdom > Light > Might |
+| Priest, Druid (healer) | Wisdom > Kings > Salvation > Light > Might |
+| Paladin, Shaman (healer) | Wisdom > Kings > Light > Might |
 
-To change them, edit `Data.lua`.
+To change them, open the options (`/ezb`), then **Priorities** (or Edit next to "Order per class"): pick a class on the left, move its blessings with the arrows, untick the ones it should never get. Tank orders (Warrior, Druid, Paladin) and healer orders (Priest, Druid, Paladin, Shaman) are separate entries, used for the players you mark. Your orders are shared by all your characters and marked `*`; **Default order** puts one class back. The button's tooltip says "your order" when one of yours is in use.
 
 ## Classic Era
 

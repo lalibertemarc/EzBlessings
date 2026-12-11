@@ -84,12 +84,20 @@ ns.CASTER_CLASSES = {
     WARLOCK = true,
 }
 
--- Classes that can heal; their default priority is labeled "DPS/Healer" instead of "DPS".
+-- Classes that can heal; their class order is labeled "DPS/Healer" instead of "DPS" for players not marked as healers.
 ns.HEALER_CLASSES = {
     PRIEST  = true,
     DRUID   = true,
     PALADIN = true,
     SHAMAN  = true,
+}
+
+-- Priority for players marked as healers (/ezb healer <name>): Wisdom first.
+ns.HEALER_PRIORITY = {
+    PRIEST  = { "WISDOM", "KINGS", "SALVATION", "LIGHT", "MIGHT" },
+    DRUID   = { "WISDOM", "KINGS", "SALVATION", "LIGHT", "MIGHT" },
+    PALADIN = { "WISDOM", "KINGS", "LIGHT", "MIGHT" },
+    SHAMAN  = { "WISDOM", "KINGS", "LIGHT", "MIGHT" },
 }
 
 -- Priority for players marked as tanks (/ezb tank <name>). Never Salvation.

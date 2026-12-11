@@ -200,6 +200,13 @@ local function UnitKey(unit)
     return name and name:lower()
 end
 
+-- The role you marked a player with (lowercase name): "TANK" (/ezb tank), "HEALER" (/ezb healer) or nil.
+function ns.RoleOf(key)
+    if not key then return nil end
+    if EzBlessingsDB.tanks[key] then return "TANK" end
+    if EzBlessingsDB.healers[key] then return "HEALER" end
+end
+
 -- "First Surname"; Forever's UnitName returns the surname where Classic Era returns the realm ("Name-Realm").
 -- Whispers need the full name.
 local function FullName(unit)
@@ -337,13 +344,31 @@ local function InGroup(unit)
     return UnitIsUnit(unit, "player") or UnitInParty(unit) or UnitInRaid(unit) ~= nil
 end
 
+-- The role unit has in your group (dungeon finder, or set from the raid/party frames' role menu): "TANK", "HEALER",
+-- "DAMAGER", or nil when none is set, it's not in your group or EzBlessingsDB.groupRoles is off.
+local function GroupRole(unit)
+    if not UnitGroupRolesAssigned or not EzBlessingsDB.groupRoles or not InGroup(unit) then return nil end
+    local ok, role = pcall(UnitGroupRolesAssigned, unit)
+    if not ok or issecret(role) or (role ~= "TANK" and role ~= "HEALER" and role ~= "DAMAGER") then return nil end
+    return role
+end
+
+-- The role whose order unit gets: its group role when one is set (damage = class order, even over your mark), else
+-- your mark (ns.RoleOf). Second value: the group role it came from, or nil when it came from your mark.
+function ns.UnitRole(unit)
+    local group = GroupRole(unit)
+    if group then return group ~= "DAMAGER" and group or nil, group end
+    return ns.RoleOf(UnitKey(unit)), nil
+end
+
 -- Entry states: "missing", "expiring" (yours, about to drop), "mine", "other" (another paladin's),
 -- "camp" (a camp object gives it; nothing lands over it, never refreshed),
 -- "unseen" (your cast bounced off it lately with nothing of that kind in sight, see unseen),
 -- "unknown" (not learned), "lowlevel" (no rank you know fits the target's level),
 -- "nogroup" (group-only blessing, target not in your group).
 -- Entry: { key, state, spellId (rank to cast), source, remaining }
--- Result: { name, class, className, tank, grouped, hidden, unworthy, list = {entries}, done = bool,
+-- Result: { name, class, className, role + groupRole (ns.UnitRole), ownOrder (your order for the class, not Data.lua's), grouped, hidden,
+--           unworthy, list = {entries}, done = bool,
 --           rec = entry to cast or nil, spell / greater = button cast strings for rec, refresh = bool,
 --           casts = mouse button -> { id, name, key, refresh, renewOther, source } of the spell it casts:
 --           refresh = renewing your own fading blessing, renewOther = renewing source's (see refresh) }
@@ -353,13 +378,14 @@ end
 local function Evaluate(unit)
     local className, class = UnitClass(unit)
     local r = { name = UnitName(unit), class = class, className = className, list = {}, done = false }
-    r.tank = EzBlessingsDB.tanks[UnitKey(unit)] == true
+    r.role, r.groupRole = ns.UnitRole(unit)
     r.grouped = InGroup(unit)
     r.unworthy = Unworthy(unit)
     local level = UnitLevel(unit)
     level = (level and level > 0) and level or math.huge -- -1 means far above you
 
-    local prio = (r.tank and ns.TANK_PRIORITY[class]) or ns.PRIORITY[class] or ns.PRIORITY.WARRIOR
+    local prio
+    prio, r.ownOrder = ns.Priority(EzBlessingsDB.priority, class, r.role)
     local found = ScanBlessings(unit)
     r.hidden = found == nil
     found = found or {}
@@ -821,10 +847,15 @@ local function ShowTooltip()
     local c = RAID_CLASS_COLORS[current.class] or NORMAL_FONT_COLOR
     GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
     GameTooltip:AddLine(current.name, c.r, c.g, c.b)
-    local role = current.tank and "Tank" or ns.HEALER_CLASSES[current.class] and "DPS/Healer" or "DPS"
-    GameTooltip:AddLine(format("%s - %s", current.className or "?", role), 0.8, 0.8, 0.8)
-    if not current.tank and ns.TANK_PRIORITY[current.class] then
-        GameTooltip:AddLine("Tanking? /ezb tank", 0.6, 0.6, 0.6)
+    local role = current.role == "TANK" and "Tank" or current.role == "HEALER" and "Healer"
+        or current.groupRole and "DPS" or ns.HEALER_CLASSES[current.class] and "DPS/Healer" or "DPS"
+    GameTooltip:AddLine(format("%s - %s%s%s", current.className or "?", role, current.groupRole and " (group role)" or "",
+        current.ownOrder and ", your order" or ""), 0.8, 0.8, 0.8)
+    if not current.role and not current.groupRole then
+        local tank, heal = ns.OrderRole(current.class, "TANK"), ns.OrderRole(current.class, "HEALER")
+        local hint = tank and heal and "Tanking or healing? /ezb tank, /ezb healer"
+            or tank and "Tanking? /ezb tank" or heal and "Healing? /ezb healer"
+        if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6) end
     end
     if current.unworthy then
         GameTooltip:AddLine(current.unworthy .. ": unworthy of the Light.", 1, 0.25, 0.25)
@@ -947,11 +978,21 @@ local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cfff58cbaEzBlessings|r: " .. msg)
 end
 
-local function SetTank(arg, value, verb)
+-- Marks a player (name typed, else your target) as role ("TANK", "HEALER"), or unmarks them (nil). One role each.
+local function SetRole(arg, role)
     local name = (arg ~= "" and arg:lower()) or (UnitIsPlayer("target") and UnitKey("target"))
     if not name then return Print("give a name or target a player") end
-    EzBlessingsDB.tanks[name] = value
-    Print(name .. " " .. verb)
+    EzBlessingsDB.tanks[name] = role == "TANK" or nil
+    EzBlessingsDB.healers[name] = role == "HEALER" or nil
+    Print(name .. (role == "TANK" and " marked as tank." or role == "HEALER" and " marked as healer."
+        or " is no longer marked (class order)."))
+end
+
+local function ListMarked(label, marks)
+    local names = {}
+    for name in pairs(marks) do names[#names + 1] = name end
+    table.sort(names)
+    Print(label .. ": " .. (#names > 0 and table.concat(names, ", ") or "none"))
 end
 
 function ns.ResetPosition()
@@ -964,8 +1005,12 @@ end
 local HELP = {
     "/ezb - open the options",
     "/ezb tank [name] - mark player (or target) as tank",
-    "/ezb untank [name] - unmark tank",
-    "/ezb tanks - list tanks",
+    "/ezb healer [name] - mark player (or target) as healer",
+    "/ezb unmark [name] - back to the class order (also /ezb untank)",
+    "/ezb roles - list marked tanks and healers",
+    "/ezb grouproles [on | off] - follow the roles players have in your group (on by default)",
+    "/ezb priority [class [tank | healer] [blessings... | reset]] - show or set a class's blessing order",
+    "/ezb priority reset all - every class back to the default order",
     "/ezb lock | unlock - lock button position (shift-drag always moves)",
     "/ezb reset - reset button position",
     "/ezb instances - toggle hiding the button in dungeons and raids (Forever only)",
@@ -1076,6 +1121,80 @@ local function FromEzAccent(accent, thick)
     return "EzBlessings to " .. (AccentLabel() or "plain")
 end
 
+-- Blessing orders (Priority.lua) -------------------------------------------
+
+-- "Kings > Wisdom > Might".
+local function OrderText(list)
+    local names = {}
+    for i, key in ipairs(list) do names[i] = blessing[key].short or key end
+    return table.concat(names, " > ")
+end
+
+-- "Druid", "Warrior (tank)" or "Druid (healer)", in the client's language.
+function ns.PriorityLabel(class, role)
+    local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class
+    return role == "TANK" and name .. " (tank)" or role == "HEALER" and name .. " (healer)" or name
+end
+
+-- Every class name this client shows, lowercase, for /ezb priority.
+local function LocalizedClasses()
+    local map = {}
+    for _, names in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+        for class, name in pairs(names) do map[name:lower()] = class end
+    end
+    return map
+end
+
+local function ShowPriority(class, role)
+    local list, own = ns.Priority(EzBlessingsDB.priority, class, role)
+    Print(format("%s: %s%s", ns.PriorityLabel(class, role), OrderText(list), own and " (your order)" or ""))
+end
+
+-- /ezb priority [class [tank | healer] [blessings... | reset]] | reset all. The slash handler updates the button
+-- after.
+local function SetPriorityCommand(arg)
+    local saved = EzBlessingsDB.priority
+    local words = {}
+    for w in arg:gmatch("%S+") do words[#words + 1] = w end
+    if #words == 0 then
+        for _, class in ipairs(ns.PRIORITY_CLASSES) do
+            ShowPriority(class)
+            for _, role in ipairs(ns.ROLES) do
+                if ns.OrderRole(class, role) then ShowPriority(class, role) end
+            end
+        end
+        return Print("Change one with /ezb priority <class> [tank | healer] <blessings, most wanted first>, or on the "
+            .. "Priorities page (/ezb, then Priorities).")
+    end
+    if words[1]:lower() == "reset" and (words[2] or ""):lower() == "all" then
+        wipe(saved)
+        return Print("Every class is back to the default order.")
+    end
+    local class = ns.ParseClass(table.remove(words, 1), LocalizedClasses())
+    if not class then return Print("Unknown class. Pick one of: " .. table.concat(ns.PRIORITY_CLASSES, ", "):lower() .. ".") end
+    local role = ns.ParseRole(words[1])
+    if role then
+        table.remove(words, 1)
+        if not ns.OrderRole(class, role) then
+            return Print(format("%s has no %s order.", ns.PriorityLabel(class), role:lower()))
+        end
+    end
+    if #words == 0 then return ShowPriority(class, role) end
+    if #words == 1 and words[1]:lower() == "reset" then
+        ns.ResetPriority(saved, class, role)
+        return ShowPriority(class, role)
+    end
+    local names, keys = {}, {}
+    for key, b in pairs(blessing) do names[key] = b.short end
+    for i, w in ipairs(words) do
+        keys[i] = ns.ParseBlessing(w, names)
+        if not keys[i] then return Print("Unknown blessing: " .. w .. ". Use: " .. OrderText(ns.BLESSING_ORDER):lower() .. ".") end
+    end
+    local _, why = ns.SetPriority(saved, class, role, keys)
+    if why then return Print("Not changed: " .. why .. ".") end
+    ShowPriority(class, role)
+end
+
 -- /ezb message subcommands.
 local MESSAGE = {
     list = function()
@@ -1111,13 +1230,24 @@ local MESSAGE = {
 MESSAGE.del, MESSAGE.reset = MESSAGE.remove, MESSAGE.clear
 
 local COMMANDS = {
-    tank   = function(arg) SetTank(arg, true, "marked as tank.") end,
-    untank = function(arg) SetTank(arg, nil, "is no longer a tank.") end,
-    tanks  = function()
-        local names = {}
-        for name in pairs(EzBlessingsDB.tanks) do names[#names + 1] = name end
-        table.sort(names)
-        Print("Tanks: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+    tank   = function(arg) SetRole(arg, "TANK") end,
+    healer = function(arg) SetRole(arg, "HEALER") end,
+    unmark = function(arg) SetRole(arg, nil) end,
+    roles  = function()
+        ListMarked("Tanks", EzBlessingsDB.tanks)
+        ListMarked("Healers", EzBlessingsDB.healers)
+        Print(EzBlessingsDB.groupRoles and "Group roles come first when set (/ezb grouproles to ignore them)."
+            or "Group roles are ignored (/ezb grouproles to follow them).")
+    end,
+    grouproles = function(arg)
+        arg = arg:lower()
+        if arg == "on" or arg == "off" then
+            EzBlessingsDB.groupRoles = arg == "on"
+        else
+            EzBlessingsDB.groupRoles = not EzBlessingsDB.groupRoles
+        end
+        Print(EzBlessingsDB.groupRoles and "Players get the order of the role their group gives them, when it has one."
+            or "Group roles are ignored: only your marks count.")
     end,
     lock   = function() EzBlessingsDB.locked = true; Print("Locked.") end,
     unlock = function() EzBlessingsDB.locked = false; Print("Unlocked.") end,
@@ -1151,7 +1281,12 @@ local COMMANDS = {
     end,
     accent = SetAccent,
     thick = SetThick,
+    priority = SetPriorityCommand,
 }
+COMMANDS.prio, COMMANDS.order = COMMANDS.priority, COMMANDS.priority
+COMMANDS.heal = COMMANDS.healer
+COMMANDS.untank, COMMANDS.unhealer, COMMANDS.dps = COMMANDS.unmark, COMMANDS.unmark, COMMANDS.unmark
+COMMANDS.tanks, COMMANDS.healers = COMMANDS.roles, COMMANDS.roles
 
 SLASH_EZBLESSINGS1 = "/ezb"
 SLASH_EZBLESSINGS2 = "/ezblessings"
@@ -1202,7 +1337,10 @@ ev:SetScript("OnEvent", function(self, event, unit, message)
         -- Saved variables are loaded by now; only start listening once they exist.
         EzBlessingsDB = EzBlessingsDB or {}
         EzBlessingsDB.tanks = EzBlessingsDB.tanks or {}
+        EzBlessingsDB.healers = EzBlessingsDB.healers or {}
         EzBlessingsDB.messages = EzBlessingsDB.messages or {}
+        if type(EzBlessingsDB.priority) ~= "table" then EzBlessingsDB.priority = {} end
+        ns.CleanPriorities(EzBlessingsDB.priority)
         EzBlessingsDB.campDebug, EzBlessingsDB.debugLog = nil, nil -- left by removed debug code (camp bounces)
         -- Before random lines, /ezb message kept a single line here.
         if type(EzBlessingsDB.message) == "string" then
@@ -1211,6 +1349,7 @@ ev:SetScript("OnEvent", function(self, event, unit, message)
         end
         if EzBlessingsDB.locked == nil then EzBlessingsDB.locked = true end
         if EzBlessingsDB.hideInInstances == nil then EzBlessingsDB.hideInInstances = true end
+        if EzBlessingsDB.groupRoles == nil then EzBlessingsDB.groupRoles = true end
         EzBlessingsCharDB = EzBlessingsCharDB or {}
         local db = EzBlessingsCharDB
         -- 1.12 only had undead accents, and saved "none" for every character it saw: once, "none" becomes the race
